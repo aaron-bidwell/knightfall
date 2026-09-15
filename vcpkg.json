@@ -8,6 +8,10 @@
     },
     "glm",
     "spdlog",
-    "joltphysics"
+    "joltphysics",
+    {
+      "name": "glslang",
+      "features": ["tools"]
+    }
   ]
 }
