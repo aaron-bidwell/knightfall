@@ -13,5 +13,25 @@ if(MSVC)
     add_compile_options(/W4 /permissive- /Zc:preprocessor)
 endif()
 
+# --- Third-party: ozz-animation via FetchContent (not in this vcpkg registry) ---
+include(FetchContent)
+
+set(ozz_build_fuse OFF CACHE BOOL "" FORCE)
+set(ozz_build_tools OFF CACHE BOOL "" FORCE)
+set(ozz_build_samples OFF CACHE BOOL "" FORCE)
+set(ozz_build_howtos OFF CACHE BOOL "" FORCE)
+set(ozz_build_tests OFF CACHE BOOL "" FORCE)
+set(ozz_build_gltf OFF CACHE BOOL "" FORCE)
+set(ozz_build_data OFF CACHE BOOL "" FORCE)
+set(ozz_build_msvc_rt_dll ON CACHE BOOL "" FORCE)  # vcpkg triplet is dynamic CRT (/MD); ozz must match
+
+FetchContent_Declare(
+    ozz-animation
+    GIT_REPOSITORY https://github.com/guillaumeblanc/ozz-animation.git
+    GIT_TAG        0.16.0
+    GIT_SHALLOW    TRUE
+)
+FetchContent_MakeAvailable(ozz-animation)
+
 add_subdirectory(Engine)
 add_subdirectory(Game)
