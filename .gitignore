@@ -1,0 +1,25 @@
+# Build outputs
+build/
+out/
+bin/
+obj/
+vcpkg_installed/
+
+# CMake local overrides
+CMakeUserPresets.json
+CMakeSettings.json
+
+# IDEs
+.idea/
+.vs/
+*.vcxproj.user
+*.suo
+riderModule.iml
+/_ReSharper.Caches/
+/packages/
+
+# Legacy scaffolding (retained locally until CMake build verified)
+_legacy_vs_project/
+
+# Logs
+*.log
