@@ -6,6 +6,9 @@
 #include <filesystem>
 #include <fstream>
 #include <vector>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 namespace kf {
 
@@ -24,9 +27,7 @@ std::vector<uint8_t> ReadBinaryFile(const std::filesystem::path& path)
     return data;
 }
 
-SDL_GPUShader* LoadSpirvShader(SDL_GPUDevice* device,
-                                const std::filesystem::path& spv_path,
-                                SDL_GPUShaderStage stage)
+SDL_GPUShader* LoadSpirvShader(SDL_GPUDevice* device, const std::filesystem::path& spv_path, SDL_GPUShaderStage stage, Uint32 uniformBufferCount = 0)
 {
     const auto bytecode = ReadBinaryFile(spv_path);
     if (bytecode.empty()) {
@@ -40,6 +41,7 @@ SDL_GPUShader* LoadSpirvShader(SDL_GPUDevice* device,
     info.entrypoint = "main";
     info.format = SDL_GPU_SHADERFORMAT_SPIRV;
     info.stage = stage;
+    info.num_uniform_buffers = uniformBufferCount;
 
     SDL_GPUShader* shader = SDL_CreateGPUShader(device, &info);
     if (!shader) {
@@ -65,6 +67,12 @@ struct Renderer::Impl {
     SDL_GPUDevice* device = nullptr;
     SDL_GPUGraphicsPipeline* triangle_pipeline = nullptr;
     bool valid = false;
+
+    SDL_GPUTexture* depth_texture = nullptr;
+    Uint32 depth_width = 0;
+    Uint32 depth_height = 0;
+
+    static constexpr SDL_GPUTextureFormat depth_format = SDL_GPU_TEXTUREFORMAT_D16_UNORM;
 };
 
 Renderer::Renderer(SDL_Window* window)
@@ -90,10 +98,12 @@ Renderer::Renderer(SDL_Window* window)
     const auto shaders_dir = ShadersDir();
     SDL_GPUShader* vs = LoadSpirvShader(m_impl->device,
                                          shaders_dir / "triangle.vert.spv",
-                                         SDL_GPU_SHADERSTAGE_VERTEX);
+                                         SDL_GPU_SHADERSTAGE_VERTEX,
+                                        1);
     SDL_GPUShader* fs = LoadSpirvShader(m_impl->device,
                                          shaders_dir / "triangle.frag.spv",
-                                         SDL_GPU_SHADERSTAGE_FRAGMENT);
+                                         SDL_GPU_SHADERSTAGE_FRAGMENT,
+                                        0);
     if (!vs || !fs) {
         if (vs) SDL_ReleaseGPUShader(m_impl->device, vs);
         if (fs) SDL_ReleaseGPUShader(m_impl->device, fs);
@@ -113,6 +123,12 @@ Renderer::Renderer(SDL_Window* window)
     pipeline_info.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
     pipeline_info.target_info.num_color_targets = 1;
     pipeline_info.target_info.color_target_descriptions = &color_target_desc;
+    pipeline_info.target_info.has_depth_stencil_target = true;
+    pipeline_info.target_info.depth_stencil_format = m_impl->depth_format;
+
+    pipeline_info.depth_stencil_state.enable_depth_test = true;
+    pipeline_info.depth_stencil_state.enable_depth_write = true;
+    pipeline_info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
 
     m_impl->triangle_pipeline = SDL_CreateGPUGraphicsPipeline(m_impl->device, &pipeline_info);
 
@@ -131,6 +147,7 @@ Renderer::~Renderer()
 {
     if (m_impl->device) {
         SDL_WaitForGPUIdle(m_impl->device);
+        SDL_ReleaseGPUTexture(m_impl->device, m_impl->depth_texture);
         if (m_impl->triangle_pipeline) {
             SDL_ReleaseGPUGraphicsPipeline(m_impl->device, m_impl->triangle_pipeline);
         }
@@ -146,7 +163,7 @@ bool Renderer::IsValid() const
     return m_impl->valid;
 }
 
-void Renderer::RenderFrame()
+void Renderer::RenderFrame(float offsetX, float rotationDegrees)
 {
     if (!m_impl->valid) {
         return;
@@ -168,15 +185,88 @@ void Renderer::RenderFrame()
     }
 
     if (swapchain) {
+
+        if (!m_impl->depth_texture || 
+            m_impl->depth_width != sw_w || 
+            m_impl->depth_height != sw_h) {
+            
+            SDL_GPUTextureCreateInfo info{};
+            info.type = SDL_GPU_TEXTURETYPE_2D;
+            info.format = m_impl->depth_format;
+            info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+            info.width = sw_w;
+            info.height = sw_h;
+            info.layer_count_or_depth = 1;
+            info.num_levels = 1;
+            info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+               
+            SDL_GPUTexture* newDepth = SDL_CreateGPUTexture(m_impl->device, &info);
+
+            if (!newDepth) {
+                spdlog::error("Depth texture creation failed: {}", SDL_GetError());
+                SDL_SubmitGPUCommandBuffer(cmd);
+                return;
+            }
+
+            SDL_ReleaseGPUTexture(m_impl->device, m_impl->depth_texture);
+            m_impl->depth_texture = newDepth;
+            m_impl->depth_width = sw_w;
+            m_impl->depth_height = sw_h;
+        }
+
+        const glm::mat4 translation = glm::translate(
+            glm::mat4(1.0f),
+            glm::vec3(offsetX, 0.0f, 0.0f)
+        );
+
+        const glm::mat4 rotation = glm::rotate(
+            glm::mat4(1.0f),
+            glm::radians(rotationDegrees),
+            glm::vec3(0.0f, 1.0f, 0.0f)
+        );
+
+        const glm::mat4 model = translation * rotation;
+
+        const glm::mat4 view = glm::lookAtLH(
+            glm::vec3(2.0f, 1.5f, -3.0f),
+            glm::vec3(0.0f, 0.0f, 0.0f),
+            glm::vec3(0.0f, 1.0f, 0.0f)
+        );
+
+        const float aspect = static_cast<float>(sw_w) / static_cast<float>(sw_h);
+        const glm::mat4 projection = glm::perspectiveLH_ZO(
+            glm::radians(60.0f),
+            aspect,
+            0.1f,
+            100.0f
+        );
+
+        alignas(16) const glm::mat4 mvp = projection * view * model;
+
+        SDL_PushGPUVertexUniformData(
+            cmd,
+            0,
+            glm::value_ptr(mvp),
+            static_cast<Uint32>(sizeof(mvp))
+        );
+
         SDL_GPUColorTargetInfo color_target{};
         color_target.texture = swapchain;
         color_target.clear_color = SDL_FColor{ 0.05f, 0.08f, 0.10f, 1.0f };
         color_target.load_op = SDL_GPU_LOADOP_CLEAR;
         color_target.store_op = SDL_GPU_STOREOP_STORE;
 
-        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, nullptr);
+        SDL_GPUDepthStencilTargetInfo depth_target{};
+        depth_target.texture = m_impl->depth_texture;
+        depth_target.clear_depth = 1.0f;
+        depth_target.load_op = SDL_GPU_LOADOP_CLEAR;
+        depth_target.store_op = SDL_GPU_STOREOP_DONT_CARE;
+        depth_target.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+        depth_target.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+
+        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, &depth_target);
         SDL_BindGPUGraphicsPipeline(pass, m_impl->triangle_pipeline);
-        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        SDL_DrawGPUPrimitives(pass, 36, 1, 0, 0);
         SDL_EndGPURenderPass(pass);
     }
 

@@ -17,7 +17,7 @@ public:
     Renderer& operator=(Renderer&&) = delete;
 
     bool IsValid() const;
-    void RenderFrame();
+    void RenderFrame(float offsetX, float rotationDegrees);
 
 private:
     struct Impl;

@@ -33,5 +33,17 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(ozz-animation)
 
+set(LUAU_BUILD_CLI OFF CACHE BOOL "" FORCE)  # disable Luau CLI (not needed for this project)
+set(LUAU_BUILD_TESTS OFF CACHE BOOL "" FORCE)  # disable Luau tests (not needed for this project)
+
+FetchContent_Declare(
+    luau
+    GIT_REPOSITORY https://github.com/luau-lang/luau.git
+    GIT_TAG 0.742
+    GIT_SHALLOW TRUE
+)
+
+FetchContent_MakeAvailable(luau)
+
 add_subdirectory(Engine)
 add_subdirectory(Game)

@@ -1,0 +1,16 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Knightfall (Debug)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/windows-debug/bin/Debug/Knightfall.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/build/windows-debug/bin/Debug",
+            "stopAtEntry": false,
+            "console": "integratedTerminal",
+            "preLaunchTask": "Knightfall: build Debug"
+        }
+    ]
+}

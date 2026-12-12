@@ -6,6 +6,7 @@ find_package(Jolt CONFIG REQUIRED)
 add_library(Engine STATIC
     src/Core/Application.cpp
     src/Renderer/Renderer.cpp
+    src/Scripting/ScriptRuntime.cpp
 )
 
 add_library(Knightfall::Engine ALIAS Engine)
@@ -27,6 +28,8 @@ target_link_libraries(Engine
         Jolt::Jolt
         ozz_animation
         ozz_base
+        Luau.Compiler
+        Luau.VM
 )
 
 # --- Shader compilation: GLSL -> SPIR-V via glslangValidator from vcpkg ---
