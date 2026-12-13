@@ -6,6 +6,9 @@
 #include <cmath>
 #include <spdlog/spdlog.h>
 
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
 namespace kf {
 
 // Member destruction order: reverse of declaration. Renderer must destruct
@@ -72,17 +75,72 @@ int Application::Run()
     double elapsedSinceLog = 0.0;
     unsigned int frameSinceLog = 0;
 
-    float offsetX = 0.0;
-    const float movementSpeed = 0.6f;
-
     float rotationDegrees = 0.0f;
     const float rotationSpeed = 45.0f;
+    const float offsetX = 0.0;
+
+    bool pickupActive = true;
+    int score = 0;
+
+    const glm::vec3 pickupPosition(offsetX, 0.0f, 0.0f);
+    const float pickupRadius = 0.8f;
+
+    const float floorTop = -0.5f;
+    const float floorHalfSize = 5.0f;
+    const float eyeHeight = 1.7f;
+    const float standingEyeY = floorTop + eyeHeight;
+
+    const glm::vec3 spawnPosition(2.0f, standingEyeY, -3.0f);
+    glm::vec3 cameraPosition = spawnPosition;
+
+
+    float verticalVelocity = 0.0f;
+    bool grounded = true;
+
+    const float gravity = -9.8f;
+    const float jumpSpeed = 5.0f;
+    const float cameraSpeed = 2.0f;
+
+    const glm::vec3 worldUp(0.0f, 1.0f, 0.0f);
+    
+    const glm::vec3 initialForward = glm::normalize(-cameraPosition);
+
+    float yawDegrees = glm::degrees(
+        std::atan2(initialForward.x, initialForward.z)
+    );
+
+    float pitchDegrees = glm::degrees(
+        std::asin(initialForward.y)
+    );
+
+    const float mouseSensitivity = 0.12f;
+
+    if (!SDL_SetWindowRelativeMouseMode(m_impl->window, true))
+    {
+        spdlog::error("Could not enable mouse look: {}", SDL_GetError());
+        return 1;
+    }
 
     while (running) {
+        const glm::vec3 playerCenter = cameraPosition - glm::vec3(0.0f, eyeHeight * 0.5f, 0.0f);
+
+        if (pickupActive && glm::distance(playerCenter, pickupPosition) <= pickupRadius) {
+            pickupActive = false;
+            ++score;
+
+            spdlog::info("Collected! Score: {}", score);
+            SDL_SetWindowTitle(
+                m_impl->window,
+                "Knightfall you win press R to restart"
+            );  
+        }
+
         const Uint64 currentTimestamp = SDL_GetTicksNS();
         const double deltaTime = static_cast<double>(currentTimestamp - previousTimestamp) / 1000000000.0;
 
         previousTimestamp = currentTimestamp;
+
+        const float dt = static_cast<float>(std::min(deltaTime, 0.05));
 
         while (SDL_PollEvent(&event)) {
             switch (event.type) {
@@ -93,6 +151,35 @@ int Application::Run()
                     if (event.key.key == SDLK_ESCAPE) {
                         running = false;
                     }
+                    if (event.key.key == SDLK_SPACE && !event.key.repeat && grounded) {
+                        verticalVelocity = jumpSpeed;
+                        grounded = false;
+                    }
+                    if (event.key.scancode == SDL_SCANCODE_R && !event.key.repeat) {
+                        pickupActive = true;
+                        score = 0;
+
+                        cameraPosition = spawnPosition;
+                        verticalVelocity = 0.0f;
+                        grounded = true;
+                        rotationDegrees = 0.0f;
+
+                        yawDegrees = glm::degrees(
+                            std::atan2(initialForward.x, initialForward.z)
+                        );
+                        pitchDegrees = glm::degrees(
+                            std::asin(initialForward.y)
+                        );
+
+                        SDL_SetWindowTitle(m_impl->window, "Knightfall");
+                    }
+                    break;
+                case SDL_EVENT_MOUSE_MOTION:
+                    yawDegrees += event.motion.xrel * mouseSensitivity;
+                    pitchDegrees -= event.motion.yrel * mouseSensitivity;
+
+                    yawDegrees = std::fmod(yawDegrees, 360.0f);
+                    pitchDegrees = std::clamp(pitchDegrees, -89.0f, 89.0f);
                     break;
                 default:
                     break;
@@ -115,27 +202,74 @@ int Application::Run()
             frameSinceLog = 0;
         }
 
+
+        const float yawRadians = glm::radians(yawDegrees);
+        const float pitchRadians = glm::radians(pitchDegrees);
+
+        const glm::vec3 cameraForward(
+            std::sin(yawRadians) * std::cos(pitchRadians),
+            std::sin(pitchRadians),
+            std::cos(yawRadians) * std::cos(pitchRadians)
+        );
+
+        const glm::vec3 cameraRight = glm::normalize(glm::cross(worldUp, cameraForward));
+
+        const glm::vec3 walkForward(
+            std::sin(yawRadians),
+            0.0f,
+            std::cos(yawRadians)
+        );
+
         const bool* keys = SDL_GetKeyboardState(nullptr);
 
-        float direction = 0.0f;
+        glm::vec3 moveDirection(0.0f);
 
-        if (keys[SDL_SCANCODE_A]) {
-            direction -= 1.0f;
+        if (keys[SDL_SCANCODE_W]) moveDirection += walkForward;
+        if (keys[SDL_SCANCODE_S]) moveDirection -= walkForward;
+
+        if (keys[SDL_SCANCODE_A]) moveDirection -= cameraRight;
+        if (keys[SDL_SCANCODE_D]) moveDirection += cameraRight;
+
+        if (glm::length(moveDirection) > 0.0f) {
+            cameraPosition += glm::normalize(moveDirection) * cameraSpeed * dt;
         }
 
-        if (keys[SDL_SCANCODE_D]) {
-            direction += 1.0f;
-        }
+        const float previousEyeY = cameraPosition.y;
 
-        offsetX += direction * movementSpeed * static_cast<float>(deltaTime);
-        offsetX = std::clamp(offsetX, -0.4f, 0.4f);
+        verticalVelocity += gravity * dt;
+        cameraPosition.y += verticalVelocity * dt;
 
         rotationDegrees += rotationSpeed * static_cast<float>(deltaTime);
         rotationDegrees = std::fmod(rotationDegrees, 360.0f);
 
-        m_impl->renderer->RenderFrame(offsetX, rotationDegrees);
+
+        const bool overFloor = std::abs(cameraPosition.x) <= floorHalfSize &&
+        std::abs(cameraPosition.z) <= floorHalfSize;
+
+        grounded = false;
+
+        if (overFloor && verticalVelocity <= 0.0f && previousEyeY >= standingEyeY && cameraPosition.y <= standingEyeY) {
+            cameraPosition.y = standingEyeY;
+            verticalVelocity = 0.0f;
+            grounded = true;
+        }
+
+        if (cameraPosition.y < -10.0f) {
+            cameraPosition = spawnPosition;
+            verticalVelocity = 0.0f;
+            grounded = true;
+        }
+
+        const glm::mat4 view = glm::lookAtLH(
+            cameraPosition,
+            cameraPosition + cameraForward,
+            worldUp
+        );
+
+        m_impl->renderer->RenderFrame(offsetX, rotationDegrees, view, pickupActive);
     }
 
+    SDL_SetWindowRelativeMouseMode(m_impl->window, false);
     return 0;
 }
 

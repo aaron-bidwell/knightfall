@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <glm/mat4x4.hpp>
 
 struct SDL_Window;
 
@@ -17,7 +18,7 @@ public:
     Renderer& operator=(Renderer&&) = delete;
 
     bool IsValid() const;
-    void RenderFrame(float offsetX, float rotationDegrees);
+    void RenderFrame(float offsetX, float rotationDegrees, const glm::mat4& view, bool showCube);
 
 private:
     struct Impl;

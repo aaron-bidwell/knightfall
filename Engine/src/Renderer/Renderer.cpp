@@ -163,7 +163,7 @@ bool Renderer::IsValid() const
     return m_impl->valid;
 }
 
-void Renderer::RenderFrame(float offsetX, float rotationDegrees)
+void Renderer::RenderFrame(float offsetX, float rotationDegrees, const glm::mat4& view, bool showCube)
 {
     if (!m_impl->valid) {
         return;
@@ -227,12 +227,6 @@ void Renderer::RenderFrame(float offsetX, float rotationDegrees)
 
         const glm::mat4 model = translation * rotation;
 
-        const glm::mat4 view = glm::lookAtLH(
-            glm::vec3(2.0f, 1.5f, -3.0f),
-            glm::vec3(0.0f, 0.0f, 0.0f),
-            glm::vec3(0.0f, 1.0f, 0.0f)
-        );
-
         const float aspect = static_cast<float>(sw_w) / static_cast<float>(sw_h);
         const glm::mat4 projection = glm::perspectiveLH_ZO(
             glm::radians(60.0f),
@@ -242,6 +236,17 @@ void Renderer::RenderFrame(float offsetX, float rotationDegrees)
         );
 
         alignas(16) const glm::mat4 mvp = projection * view * model;
+        
+        const glm::mat4 floorModel = glm::translate(
+            glm::mat4(1.0f),
+            glm::vec3(0.0f, -0.6f, 0.0f))
+            *
+            glm::scale(
+                glm::mat4(1.0f),
+                glm::vec3(10.0f, 0.2f, 10.0f)
+            );
+
+        alignas(16) const glm::mat4 floorMvp = projection * view * floorModel;
 
         SDL_PushGPUVertexUniformData(
             cmd,
@@ -265,8 +270,24 @@ void Renderer::RenderFrame(float offsetX, float rotationDegrees)
         depth_target.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
 
         SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, &depth_target);
+
         SDL_BindGPUGraphicsPipeline(pass, m_impl->triangle_pipeline);
+
+        // Draw the rotating cube using its preivously uploaded MVP
+        if (showCube) {
+            SDL_DrawGPUPrimitives(pass, 36, 1, 0, 0);
+        }
+
+        // supply the floor transformation for the next draw
+        SDL_PushGPUVertexUniformData(
+            cmd,
+            0,
+            glm::value_ptr(floorMvp),
+            static_cast<Uint32>(sizeof(floorMvp))
+        );
+
         SDL_DrawGPUPrimitives(pass, 36, 1, 0, 0);
+
         SDL_EndGPURenderPass(pass);
     }
 
